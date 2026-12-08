@@ -39,7 +39,7 @@ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
 }).addTo(map);
 
 const centerMarker = L.marker([DEFAULT_CENTER.lat, DEFAULT_CENTER.lng], {
-  draggable: true,
+  draggable: false,
   icon: L.divIcon({ className: 'center-pin', html: '📍', iconSize: [30, 30], iconAnchor: [15, 28] }),
   zIndexOffset: 1000,
 });
@@ -48,8 +48,36 @@ const cluster = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRad
 map.addLayer(cluster);
 const markerById = new Map();
 
-map.on('click', (e) => setCenter(e.latlng, { pan: false }));
-centerMarker.on('dragend', () => setCenter(centerMarker.getLatLng(), { pan: false }));
+// Tâm bản đồ được KHÓA mặc định: bấm vào bản đồ (hay bấm hụt vào quán) không làm đổi vị trí.
+// Muốn đổi tâm thì bật chế độ "Chọn tâm", bấm một điểm (hoặc kéo ghim), tâm tự khóa lại.
+let pickMode = false;
+const lockCtl = L.control({ position: 'topright' });
+lockCtl.onAdd = () => {
+  const b = L.DomUtil.create('button', 'lock-ctl');
+  b.type = 'button';
+  L.DomEvent.disableClickPropagation(b);
+  b.onclick = () => setPickMode(!pickMode);
+  return b;
+};
+lockCtl.addTo(map);
+
+function setPickMode(on) {
+  pickMode = on;
+  map.getContainer().classList.toggle('picking', on);
+  on ? centerMarker.dragging?.enable() : centerMarker.dragging?.disable();
+  const txt = on ? '📌 Bấm bản đồ để chọn tâm · Hủy' : '🔒 Tâm đã khóa · Đổi tâm';
+  const ctl = lockCtl.getContainer();
+  if (ctl) { ctl.textContent = txt; ctl.classList.toggle('on', on); }
+  $('pickBtn').textContent = on ? '✖ Hủy chọn tâm' : '📌 Chọn tâm trên bản đồ';
+  $('pickBtn').classList.toggle('on', on);
+}
+
+map.on('click', (e) => {
+  if (!pickMode) return;
+  setPickMode(false);
+  setCenter(e.latlng, { pan: false });
+});
+centerMarker.on('dragend', () => { setPickMode(false); setCenter(centerMarker.getLatLng(), { pan: false }); });
 
 // ---------------- Vị trí ----------------
 let isoTimer, isoCtrl;
@@ -117,7 +145,8 @@ function locateMe(silent = false) {
   );
 }
 
-$('locateBtn').onclick = () => locateMe();
+$('locateBtn').onclick = () => { setPickMode(false); locateMe(); };
+$('pickBtn').onclick = () => setPickMode(!pickMode);
 $('geocodeForm').onsubmit = async (e) => {
   e.preventDefault();
   const q = $('addressInput').value.trim();
@@ -483,6 +512,7 @@ $('viewSeg').onclick = (e) => {
 
 // ---------------- Khởi động: tự định vị khi vào app ----------------
 syncModeUi();
+setPickMode(false);
 locateMe(true);
 
 // Cho phép kiểm thử từ console
