@@ -34,10 +34,20 @@ const state = {
 
 // ---------------- Bản đồ ----------------
 const map = L.map('map', { zoomControl: true }).setView([DEFAULT_CENTER.lat, DEFAULT_CENTER.lng], 14);
+// Nền OpenStreetMap, được làm nhạt màu bằng CSS (.leaflet-tile-pane) để ghim quán nổi bật
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
 }).addTo(map);
+
+// Chú thích màu ghim
+const legend = L.control({ position: 'bottomleft' });
+legend.onAdd = () => {
+  const d = L.DomUtil.create('div', 'map-legend');
+  d.innerHTML = '<span><i class="k-food"></i>Món ăn</span><span><i class="k-generic"></i>Quán ăn chung</span><span><i class="k-drink"></i>Đồ uống</span>';
+  return d;
+};
+legend.addTo(map);
 
 const centerMarker = L.marker([DEFAULT_CENTER.lat, DEFAULT_CENTER.lng], {
   draggable: false,
@@ -45,7 +55,16 @@ const centerMarker = L.marker([DEFAULT_CENTER.lat, DEFAULT_CENTER.lng], {
   zIndexOffset: 1000,
 });
 let isoLayer = null;
-const cluster = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 40, disableClusteringAtZoom: 18 });
+const cluster = L.markerClusterGroup({
+  showCoverageOnHover: false,
+  maxClusterRadius: 45,
+  disableClusteringAtZoom: 18,
+  iconCreateFunction: (c) => {
+    const n = c.getChildCount();
+    const size = n < 10 ? 34 : n < 100 ? 40 : 46;
+    return L.divIcon({ className: 'pin-cluster', html: `<span>${n}</span>`, iconSize: [size, size] });
+  },
+});
 map.addLayer(cluster);
 const markerById = new Map();
 
@@ -581,14 +600,30 @@ function groupHtml(dish, items, key) {
   </div>`;
 }
 
+function pinKind(d) {
+  return d.drink ? 'drink' : d.generic ? 'generic' : 'food';
+}
+function pinIcon(p, selected = false) {
+  const d = DISH_BY_ID[state.dish && p.dishes.includes(state.dish) ? state.dish : p.dishes[0]];
+  const s = selected ? 44 : 34;
+  return L.divIcon({
+    className: `pin pin-${pinKind(d)}${selected ? ' pin-sel' : ''}`,
+    html: `<span class="pin-head">${d.emoji}</span>`,
+    iconSize: [s, s + 9],
+    iconAnchor: [s / 2, s + 9],   // đầu đuôi ghim chỉ đúng vị trí quán
+    popupAnchor: [0, -(s + 4)],
+  });
+}
+let selectedMarkerId = null;
+
 function drawMarkers(list) {
   cluster.clearLayers();
   markerById.clear();
   const markers = list.map((p) => {
-    const d = DISH_BY_ID[state.dish || p.dishes[0]];
     const mk = L.marker([p.lat, p.lon], {
-      icon: L.divIcon({ className: 'dish-pin', html: d.emoji, iconSize: [22, 22], iconAnchor: [11, 11] }),
+      icon: pinIcon(p, p.id === selectedMarkerId),
       title: p.name,
+      riseOnHover: true,
     });
     const r = p.rating != null ? ` · ★ ${p.rating.toFixed(1)} (${fmtCount(p.reviews || 0)})` : '';
     mk.bindPopup(`<b>${esc(p.name)}</b><br>${p.dishes.map((id) => esc(DISH_BY_ID[id].name)).join(', ')}${r}<br>${fmtDist(p.dist)} · ~${p.etaMin} phút ${priceStr(p) ? '· ' + priceStr(p) : ''}`);
@@ -605,7 +640,14 @@ function focusCard(id, fromList) {
   const cards = document.querySelectorAll(`.card[data-id="${CSS.escape(id)}"]`);
   cards.forEach((c) => c.classList.add('focus'));
   if (!fromList && cards[0]) cards[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  // Làm nổi ghim đang chọn, trả ghim trước về bình thường
+  const prev = markerById.get(selectedMarkerId);
+  const prevPlace = state.places.find((x) => x.id === selectedMarkerId);
+  if (prev && prevPlace) { prev.setIcon(pinIcon(prevPlace)); prev.setZIndexOffset(0); }
+  selectedMarkerId = id;
   const mk = markerById.get(id);
+  const place = state.places.find((x) => x.id === id);
+  if (mk && place) { mk.setIcon(pinIcon(place, true)); mk.setZIndexOffset(900); }
   if (fromList && mk) cluster.zoomToShowLayer(mk, () => mk.openPopup());
 }
 

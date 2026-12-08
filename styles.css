@@ -101,7 +101,39 @@ details[open] summary { margin-bottom: 6px; }
 a { color: var(--accent); }
 .foot { margin-top: 18px; font-size: 11px; color: var(--muted); }
 
-.dish-pin { font-size: 20px; line-height: 1; filter: drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
+/* Ghim quán: đầu tròn trắng viền màu + đuôi nhọn chỉ vị trí */
+.pin { --pc: #e8590c; }
+.pin-generic { --pc: #495057; }
+.pin-drink { --pc: #1971c2; }
+.pin-head {
+  position: absolute; left: 0; top: 0; width: 100%; aspect-ratio: 1; box-sizing: border-box;
+  display: grid; place-items: center; font-size: 17px; line-height: 1;
+  background: #fff; border: 3px solid var(--pc); border-radius: 50%;
+  box-shadow: 0 2px 6px rgba(0,0,0,.35);
+  transition: transform .12s ease;
+}
+.pin::after {
+  content: ''; position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
+  border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 11px solid var(--pc);
+}
+.pin:hover .pin-head { transform: scale(1.12); }
+.pin-sel { --pc: #c92a2a; }
+.pin-sel .pin-head { font-size: 23px; border-width: 4px; box-shadow: 0 0 0 5px rgba(201,42,42,.25), 0 3px 8px rgba(0,0,0,.4); }
+@media (prefers-reduced-motion: reduce) { .pin-head { transition: none; } }
+
+.pin-cluster { background: transparent; }
+.pin-cluster span {
+  display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%;
+  background: #e8590c; color: #fff; font: 700 13px system-ui, sans-serif;
+  border: 3px solid #fff; box-shadow: 0 0 0 3px rgba(232,89,12,.35), 0 2px 6px rgba(0,0,0,.3);
+}
+
+.map-legend { background: rgba(255,255,255,.95); padding: 6px 9px; border-radius: 8px; font: 12px system-ui, sans-serif; display: flex; gap: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.map-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.map-legend i { width: 11px; height: 11px; border-radius: 50%; background: #fff; border: 3px solid; }
+.map-legend .k-food { border-color: #e8590c; }
+.map-legend .k-generic { border-color: #495057; }
+.map-legend .k-drink { border-color: #1971c2; }
 .center-pin { font-size: 30px; line-height: 1; filter: drop-shadow(0 2px 2px rgba(0,0,0,.4)); }
 .leaflet-popup-content { font-size: 13px; }
 
@@ -135,3 +167,6 @@ a { color: var(--accent); }
 .wheel-actions .primary { margin-bottom: 8px; }
 .wheel-actions .row button { flex: 1; min-width: 140px; }
 .btn-link { display: inline-flex; align-items: center; justify-content: center; flex: 1; min-width: 140px; padding: 7px 10px; border-radius: 8px; border: 1px solid #ffd8bf; text-decoration: none; font-size: 14px; }
+
+/* Làm nhạt nền bản đồ để ghim quán dễ nhìn */
+.leaflet-tile-pane { filter: saturate(.35) brightness(1.06) contrast(.88); }
