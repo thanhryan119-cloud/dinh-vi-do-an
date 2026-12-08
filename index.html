@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Định vị đồ ăn — tìm quán quanh bạn theo thời gian di chuyển</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <aside id="panel">
+      <header class="brand">
+        <h1>🍜 Định vị đồ ăn</h1>
+        <p>Chốt vị trí → chọn bán kính theo thời gian đi → xem quán theo từng món.</p>
+      </header>
+
+      <section class="block">
+        <h2>1. Vị trí</h2>
+        <form id="geocodeForm" class="row">
+          <input id="addressInput" type="search" placeholder="Nhập địa chỉ, vd: 36 Hàng Bạc, Hà Nội" autocomplete="off" />
+          <button type="submit" title="Tìm địa chỉ">🔍</button>
+        </form>
+        <div id="geocodeResults" class="suggest"></div>
+        <div class="row">
+          <button id="locateBtn" class="secondary" type="button">📍 Vị trí của tôi</button>
+          <span class="hint">hoặc bấm / kéo ghim trên bản đồ</span>
+        </div>
+        <div id="centerLabel" class="center-label">Chưa chốt vị trí</div>
+      </section>
+
+      <section class="block">
+        <h2>2. Bán kính theo thời gian di chuyển</h2>
+        <div class="seg" id="modeSeg">
+          <button type="button" data-mode="pedestrian">🚶 Đi bộ</button>
+          <button type="button" data-mode="motor_scooter" class="active">🛵 Xe máy</button>
+          <button type="button" data-mode="auto">🚗 Ô tô</button>
+        </div>
+        <div class="row slider-row">
+          <input id="minutesInput" type="range" min="5" max="60" step="5" value="15" />
+          <strong id="minutesLabel">15 phút</strong>
+        </div>
+        <div id="areaInfo" class="hint"></div>
+      </section>
+
+      <section class="block">
+        <h2>3. Muốn ăn gì? <span class="muted">(tuỳ chọn)</span></h2>
+        <input id="queryInput" type="search" placeholder="vd: bún riêu, pizza, lẩu… để trống = tất cả" />
+      </section>
+
+      <details class="block" id="googleBox">
+        <summary>⚙️ Nguồn dữ liệu Google Maps <span id="googleState" class="badge off">tắt</span></summary>
+        <p class="hint">
+          OpenStreetMap luôn được dùng (miễn phí). Thêm khoá <b>Google Places API (New)</b> để có
+          điểm sao, số review, mức giá, giờ mở cửa. Khoá chỉ lưu trong trình duyệt của bạn.
+        </p>
+        <input id="googleKeyInput" type="password" placeholder="AIza…" autocomplete="off" />
+        <label class="check"><input id="deepScan" type="checkbox" /> Quét thêm theo tên các món phổ biến (~15 lượt gọi API)</label>
+        <label class="check">Số lượt quét lưới tối đa
+          <select id="gridMax">
+            <option value="9">9</option>
+            <option value="16" selected>16</option>
+            <option value="25">25</option>
+            <option value="36">36</option>
+          </select>
+        </label>
+      </details>
+
+      <button id="searchBtn" class="primary" type="button">🔎 Tìm quán ăn</button>
+      <div id="status" class="status"></div>
+
+      <section id="results" class="results hidden">
+        <div id="summary" class="summary"></div>
+        <div id="dishChips" class="chips"></div>
+        <div class="controls">
+          <label>Sắp xếp
+            <select id="sortSelect">
+              <option value="distance">Gần nhất</option>
+              <option value="score">Đánh giá tốt nhất (sao × số review)</option>
+              <option value="rating">Điểm sao cao nhất</option>
+              <option value="reviews">Nhiều review nhất</option>
+              <option value="tiktok">Nhiều video TikTok nhất</option>
+              <option value="cheap">Rẻ nhất</option>
+              <option value="expensive">Đắt nhất</option>
+            </select>
+          </label>
+          <label>Sao tối thiểu
+            <select id="minRating">
+              <option value="0">Tất cả</option>
+              <option value="3.5">3.5+</option>
+              <option value="4">4.0+</option>
+              <option value="4.3">4.3+</option>
+              <option value="4.6">4.6+</option>
+            </select>
+          </label>
+          <div class="price-filter" id="priceFilter">
+            <span>Giá</span>
+            <button type="button" data-p="1" class="on">₫</button>
+            <button type="button" data-p="2" class="on">₫₫</button>
+            <button type="button" data-p="3" class="on">₫₫₫</button>
+            <button type="button" data-p="4" class="on">₫₫₫₫</button>
+            <button type="button" data-p="0" class="on" title="Chưa rõ giá">?</button>
+          </div>
+          <label class="check"><input id="openNow" type="checkbox" /> Đang mở cửa</label>
+          <label class="check"><input id="hasReview" type="checkbox" /> Chỉ quán có review</label>
+          <label class="check"><input id="hasTiktok" type="checkbox" /> Có video TikTok</label>
+          <input id="filterInput" type="search" placeholder="Lọc theo tên quán…" />
+          <div class="seg small" id="viewSeg">
+            <button type="button" data-view="group" class="active">Theo món</button>
+            <button type="button" data-view="list">Danh sách</button>
+          </div>
+        </div>
+        <div id="list"></div>
+      </section>
+
+      <footer class="foot">
+        Dữ liệu: © OpenStreetMap contributors · Vùng di chuyển: Valhalla (FOSSGIS) · Google Places (nếu có khoá) ·
+        TikTok: mở tìm kiếm review theo tên quán/món.
+      </footer>
+    </aside>
+    <main id="map"></main>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
