@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
-  <link rel="stylesheet" href="styles.css?v=2" />
+  <link rel="stylesheet" href="styles.css?v=3" />
 </head>
 <body>
   <div id="app">
@@ -45,9 +45,13 @@
         <div id="areaInfo" class="hint"></div>
       </section>
 
-      <section class="block">
-        <h2>3. Muốn ăn gì? <span class="muted">(tuỳ chọn)</span></h2>
-        <input id="queryInput" type="search" placeholder="vd: bún riêu, pizza, lẩu… để trống = tất cả" />
+      <button id="queryToggle" class="link-btn" type="button" aria-expanded="false" aria-controls="queryBox">✏️ Muốn ăn món cụ thể? Bấm để nhập</button>
+      <section class="block hidden" id="queryBox">
+        <h2>Muốn ăn gì? <span class="muted">(tuỳ chọn)</span></h2>
+        <div class="row">
+          <input id="queryInput" type="search" placeholder="vd: bún riêu, pizza, lẩu…" />
+          <button id="queryHide" type="button" title="Ẩn ô này và tìm tất cả các món">✕</button>
+        </div>
       </section>
 
       <details class="block" id="googleBox">
@@ -68,7 +72,10 @@
         </label>
       </details>
 
-      <button id="searchBtn" class="primary" type="button">🔎 Tìm quán ăn</button>
+      <div class="go-row">
+        <button id="searchBtn" class="primary" type="button">🔎 Tìm quán ăn</button>
+        <button id="wheelBtn" class="wheel-btn" type="button" title="Không biết ăn gì? Để vòng quay chọn giúp">🎡 Chiếc nón kỳ diệu</button>
+      </div>
       <div id="status" class="status"></div>
 
       <section id="results" class="results hidden">
@@ -123,8 +130,29 @@
     <main id="map"></main>
   </div>
 
+  <div id="wheelModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="wheelTitle">
+    <div class="wheel-card">
+      <button id="wheelClose" class="wheel-x" type="button" aria-label="Đóng">✕</button>
+      <h3 id="wheelTitle">🎡 Chiếc nón kỳ diệu</h3>
+      <div class="seg small" id="wheelMode">
+        <button type="button" data-wm="dish">Quay món</button>
+        <button type="button" data-wm="place">Quay quán</button>
+      </div>
+      <p id="wheelHint" class="hint"></p>
+      <div class="wheel-wrap">
+        <div class="wheel-pointer" aria-hidden="true"></div>
+        <canvas id="wheelCanvas"></canvas>
+      </div>
+      <div id="wheelResult" class="wheel-result" aria-live="polite"></div>
+      <div class="wheel-actions">
+        <button id="spinBtn" class="primary" type="button">Quay!</button>
+        <div id="wheelNext" class="row wrap"></div>
+      </div>
+    </div>
+  </div>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
-  <script type="module" src="js/app.js?v=2"></script>
+  <script type="module" src="js/app.js?v=3"></script>
 </body>
 </html>

@@ -3,6 +3,7 @@ import { haversine, pointInGeometry, areaKm2 } from './geo.js';
 import { DISHES, DISH_BY_ID, classify, dishesForQuery, plain } from './dishes.js';
 import { isOpenNow } from './hours.js';
 import { videosFor, addVideo, removeVideo } from './tiktok.js';
+import { createWheel } from './wheel.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -209,7 +210,8 @@ async function search() {
   const signal = searchCtrl.signal;
   const btn = $('searchBtn');
   btn.disabled = true;
-  state.query = $('queryInput').value.trim();
+  // Ô "Muốn ăn gì?" đang ẩn → tìm tất cả các món
+  state.query = $('queryBox').classList.contains('hidden') ? '' : $('queryInput').value.trim();
   if (state.filterFromQuery) { state.filter = ''; state.filterFromQuery = false; $('filterInput').value = ''; }
   try {
     if (!state.iso) {
@@ -217,6 +219,7 @@ async function search() {
       await updateIso();
     }
     const geometry = state.iso.geometry;
+    const searchedIso = state.iso;
     const key = $('googleKeyInput').value.trim();
     const notes = [];
 
@@ -244,6 +247,7 @@ async function search() {
       p.tiktok = videosFor(p.id);
     }
     state.places = places;
+    state.searchedIso = searchedIso;
     state.dish = null;
     // Nếu người dùng gõ món → tự chọn nhóm món đó; nếu không khớp món nào thì lọc theo tên
     const qd = dishesForQuery(state.query);
@@ -268,6 +272,164 @@ async function search() {
 }
 $('searchBtn').onclick = search;
 $('queryInput').onkeydown = (e) => { if (e.key === 'Enter') search(); };
+
+// ---------------- Ô "Muốn ăn gì?" (ẩn mặc định) ----------------
+function showQueryBox(show) {
+  $('queryBox').classList.toggle('hidden', !show);
+  $('queryToggle').classList.toggle('hidden', show);
+  $('queryToggle').setAttribute('aria-expanded', String(show));
+  if (show) $('queryInput').focus();
+  else $('queryInput').value = '';
+}
+$('queryToggle').onclick = () => showQueryBox(true);
+$('queryHide').onclick = () => showQueryBox(false);
+
+// ---------------- Chiếc nón kỳ diệu ----------------
+const WHEEL_MAX = 16;
+const wheel = createWheel($('wheelCanvas'));
+const wheelState = { mode: 'dish', items: [], dish: null };
+
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+/** Các món ăn (không tính đồ uống, nhóm "nhà hàng khác") đang có quán trong vùng & bộ lọc */
+function wheelDishes() {
+  const counts = new Map();
+  for (const p of state.places) {
+    if (!passesFilters(p)) continue;
+    for (const d of p.dishes) counts.set(d, (counts.get(d) || 0) + 1);
+  }
+  return [...counts.entries()]
+    .filter(([id]) => !DISH_BY_ID[id].drink && !DISH_BY_ID[id].last)
+    .map(([id, n]) => ({ id, n, label: `${DISH_BY_ID[id].emoji} ${DISH_BY_ID[id].name}` }));
+}
+
+function wheelPlaces(dishId) {
+  return state.places
+    .filter((p) => passesFilters(p) && (dishId ? p.dishes.includes(dishId) : !p.dishes.every((d) => DISH_BY_ID[d].drink)))
+    .map((p) => ({ id: p.id, p, label: p.name }));
+}
+
+function setWheelMode(mode, dishId = wheelState.dish) {
+  wheelState.mode = mode;
+  wheelState.dish = mode === 'place' ? dishId : null;
+  for (const b of $('wheelMode').querySelectorAll('button')) b.classList.toggle('active', b.dataset.wm === mode);
+  let all;
+  if (mode === 'dish') {
+    all = wheelDishes();
+    $('wheelHint').textContent = all.length
+      ? `Quay ngẫu nhiên trong ${all.length} món có quán trong vùng ${state.minutes} phút ${MODES[state.mode].label.toLowerCase()}` +
+        (all.length > WHEEL_MAX ? ` (mỗi lượt lấy ngẫu nhiên ${WHEEL_MAX} món)` : '')
+      : 'Không có món nào trong vùng — thử tăng thời gian hoặc bỏ bớt bộ lọc.';
+  } else {
+    all = wheelPlaces(dishId);
+    const d = dishId && DISH_BY_ID[dishId];
+    $('wheelHint').textContent = all.length
+      ? `Quay ngẫu nhiên trong ${all.length} quán ${d ? d.emoji + ' ' + d.name : 'ăn'}` +
+        (all.length > WHEEL_MAX ? ` (mỗi lượt lấy ngẫu nhiên ${WHEEL_MAX} quán)` : '')
+      : 'Không có quán nào khớp — thử quay món khác.';
+  }
+  wheelState.pool = all;
+  wheelState.items = shuffle([...all]).slice(0, WHEEL_MAX);
+  wheel.setItems(wheelState.items);
+  $('spinBtn').disabled = !wheelState.items.length;
+  $('spinBtn').textContent = mode === 'dish' ? '🎡 Quay món!' : '🎡 Quay quán!';
+  $('wheelResult').innerHTML = '';
+  $('wheelNext').innerHTML = '';
+}
+
+async function openWheel() {
+  if (!state.center) { setStatus('Hãy chốt vị trí trước.', true); return; }
+  // Chưa có kết quả, hoặc vùng đã đổi từ lần tìm trước → tìm lại trước khi quay
+  if (!state.places.length || state.searchedIso !== state.iso) {
+    $('wheelBtn').disabled = true;
+    await search();
+    $('wheelBtn').disabled = false;
+    if (!state.places.length) return;
+  }
+  $('wheelModal').classList.remove('hidden');
+  // Đã chọn món ở danh sách → quay quán của món đó; chưa thì quay món
+  setWheelMode(state.dish ? 'place' : 'dish', state.dish);
+  wheel.draw();
+  $('spinBtn').focus();
+}
+
+function closeWheel() {
+  if (wheel.spinning) return;
+  $('wheelModal').classList.add('hidden');
+}
+
+async function spinWheel() {
+  if (wheel.spinning || !wheelState.items.length) return;
+  // Mỗi lượt xáo lại để món/quán ngoài 16 ô cũng có cơ hội
+  if (wheelState.pool.length > WHEEL_MAX) {
+    wheelState.items = shuffle([...wheelState.pool]).slice(0, WHEEL_MAX);
+    wheel.setItems(wheelState.items);
+  }
+  $('spinBtn').disabled = true;
+  $('wheelResult').innerHTML = '<span class="hint">Đang quay…</span>';
+  $('wheelNext').innerHTML = '';
+  const idx = Math.floor(Math.random() * wheelState.items.length);
+  const it = await wheel.spin(idx);
+  $('spinBtn').disabled = false;
+  $('spinBtn').textContent = '🔁 Quay lại';
+  if (!it) return;
+  if (wheelState.mode === 'dish') {
+    const d = DISH_BY_ID[it.id];
+    $('wheelResult').innerHTML = `Hôm nay ăn <b>${d.emoji} ${esc(d.name)}</b>${it.n} quán trong vùng`;
+    $('wheelNext').innerHTML =
+      `<button type="button" class="secondary" data-wn="list" data-id="${it.id}">Xem ${it.n} quán</button>` +
+      `<button type="button" class="secondary" data-wn="place" data-id="${it.id}">🎡 Quay quán ${esc(d.name)}</button>`;
+  } else {
+    const p = it.p;
+    const r = p.rating != null ? ` · ★ ${p.rating.toFixed(1)} (${fmtCount(p.reviews || 0)})` : '';
+    $('wheelResult').innerHTML = `Đi ăn ở <b>${esc(p.name)}</b>${fmtDist(p.dist)} · ~${p.etaMin} phút ${MODES[state.mode].emoji}${r}` +
+      (p.address ? `<div class="hint">${esc(p.address)}</div>` : '');
+    const gmaps = p.gmapsUri || `https://www.google.com/maps/search/${encodeURIComponent(p.name)}/@${p.lat},${p.lon},18z`;
+    $('wheelNext').innerHTML =
+      `<button type="button" class="secondary" data-wn="show" data-id="${esc(p.id)}">📍 Xem trên bản đồ</button>` +
+      `<a class="secondary btn-link" href="${esc(gmaps)}" target="_blank" rel="noopener">Google Maps ↗</a>`;
+  }
+}
+
+$('wheelBtn').onclick = openWheel;
+$('spinBtn').onclick = spinWheel;
+$('wheelClose').onclick = closeWheel;
+$('wheelModal').onclick = (e) => { if (e.target === $('wheelModal')) closeWheel(); };
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('wheelModal').classList.contains('hidden')) closeWheel();
+});
+$('wheelMode').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b || wheel.spinning) return;
+  // "Quay quán" dùng món đang chọn ở danh sách (nếu có), không thì quay trong mọi quán ăn
+  setWheelMode(b.dataset.wm, b.dataset.wm === 'place' ? state.dish : null);
+};
+$('wheelNext').onclick = (e) => {
+  const b = e.target.closest('[data-wn]');
+  if (!b) return;
+  const id = b.dataset.id;
+  if (b.dataset.wn === 'list') {
+    state.dish = id;
+    render();
+    closeWheel();
+    $('results').scrollIntoView({ behavior: 'smooth' });
+  } else if (b.dataset.wn === 'place') {
+    state.dish = id;
+    render();
+    setWheelMode('place', id);
+  } else if (b.dataset.wn === 'show') {
+    const p = state.places.find((x) => x.id === id);
+    if (!p) return;
+    if (state.dish && !p.dishes.includes(state.dish)) state.dish = null;
+    render();
+    closeWheel();
+    focusCard(id, true);
+    document.querySelector(`.card[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+};
 
 function setStatus(msg, err = false) {
   $('status').textContent = msg;
@@ -516,4 +678,4 @@ setPickMode(false);
 locateMe(true);
 
 // Cho phép kiểm thử từ console
-window.__food = { state, search, setCenter, DISHES };
+window.__food = { state, search, setCenter, DISHES, openWheel };
